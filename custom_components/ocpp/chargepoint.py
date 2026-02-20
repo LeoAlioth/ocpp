@@ -334,6 +334,15 @@ class ChargePoint(cp):
 
             accepted_measurands: str = await self.get_supported_measurands()
             updated_entry = {**self.entry.data}
+            config_changed = False
+            
+            # Check if this is a new charger (not in existing config)
+            is_new_charger = True
+            for i in range(len(self.entry.data.get(CONF_CPIDS, []))):
+                if self.id in self.entry.data[CONF_CPIDS][i]:
+                    is_new_charger = False
+                    break
+            
             for i in range(len(updated_entry[CONF_CPIDS])):
                 if self.id in updated_entry[CONF_CPIDS][i]:
                     s = updated_entry[CONF_CPIDS][i][self.id]
@@ -342,9 +351,23 @@ class ChargePoint(cp):
                     ) != int(self.num_connectors):
                         s[CONF_MONITORED_VARIABLES] = accepted_measurands
                         s[CONF_NUM_CONNECTORS] = int(self.num_connectors)
+                        config_changed = True
                     break
-            # if an entry differs this will unload/reload and stop/restart the central system/websocket
-            self.hass.config_entries.async_update_entry(self.entry, data=updated_entry)
+            
+            # Only update config if:
+            # 1. This is an existing charger (not new)
+            # 2. Configuration actually changed
+            # Skip config update for new chargers to prevent triggering reload
+            if not is_new_charger and config_changed:
+                # Update configuration without triggering full reload
+                self.hass.config_entries.async_update_entry(self.entry, data=updated_entry)
+                _LOGGER.debug(
+                    f"Charger {self.id} configuration updated (no reload triggered)"
+                )
+            elif is_new_charger:
+                _LOGGER.debug(
+                    f"New charger {self.id} connected - not updating config to prevent reload"
+                )
 
             await self.set_standard_configuration()
 
